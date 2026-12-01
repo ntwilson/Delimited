@@ -290,3 +290,157 @@ let ``withReaderAsync exposes Sylvan`` () =
       .Result
 
   test <@ count = 3 @>
+
+let withFile (contents: string option) (f: string -> 'a) : 'a =
+  let path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+  contents |> Option.iter (fun c -> File.WriteAllText(path, c))
+
+  try
+    f path
+  finally
+    File.Delete path
+
+let appendProblem (f: unit -> 'a) : AppendProblem option =
+  try
+    f () |> ignore
+    None
+  with :? AppendException as e ->
+    Some e.Problem
+
+let appendNotes path notes =
+  Table.write noteCodec.Encode (Sink.Append path) notes |> ignore
+
+[<Test>]
+let ``appending to a missing file writes it whole`` () =
+  withFile None (fun path ->
+    appendNotes path [ { Id = 1; Text = "a" } ]
+    test <@ File.ReadAllText path = "id,text\n1,a\n" @>)
+
+[<Test>]
+let ``appending to an empty file writes it whole`` () =
+  withFile (Some "") (fun path ->
+    appendNotes path [ { Id = 1; Text = "a" } ]
+    test <@ File.ReadAllText path = "id,text\n1,a\n" @>)
+
+[<Test>]
+let ``appending follows the file's column order and doesn't repeat the header`` () =
+  withFile (Some "text,id\na,1\n") (fun path ->
+    appendNotes path [ { Id = 2; Text = "b" } ]
+    test <@ File.ReadAllText path = "text,id\na,1\nb,2\n" @>)
+
+[<Test>]
+let ``appending starts a new line when the file doesn't end with one`` () =
+  withFile (Some "id,text\n1,a") (fun path ->
+    appendNotes path [ { Id = 2; Text = "b" } ]
+    test <@ File.ReadAllText path = "id,text\n1,a\n2,b\n" @>)
+
+[<Test>]
+let ``appended rows round-trip with quoting`` () =
+  withFile None (fun path ->
+    appendNotes path (List.take 2 tricky)
+    appendNotes path (List.skip 2 tricky)
+    test <@ readOrFailList (Source.File path) = tricky @>)
+
+[<Test>]
+let ``appending matches headers with the options' comparer`` () =
+  withFile (Some "TEXT,ID\na,1\n") (fun path ->
+    Table.writeWithOptions
+      (TableOptions.withCaseInsensitiveHeaders TableOptions.defaults)
+      noteCodec.Encode
+      (Sink.Append path)
+      [ { Id = 2; Text = "b" } ]
+    |> ignore
+
+    test <@ File.ReadAllText path = "TEXT,ID\na,1\nb,2\n" @>)
+
+[<Test>]
+let ``appending a repeated header fills its columns in order`` () =
+  let encoder: RowEncoder<int * int> =
+    Encode.columns
+      [
+        Encode.field "x" Encode.int fst
+        Encode.field "y" Encode.int (fun _ -> 0)
+        Encode.field "x" Encode.int snd
+      ]
+
+  withFile (Some "y,x,x\n") (fun path ->
+    Table.write encoder (Sink.Append path) [ 1, 2 ] |> ignore
+    test <@ File.ReadAllText path = "y,x,x\n0,1,2\n" @>)
+
+[<Test>]
+let ``appending with mismatched headers throws`` () =
+  withFile (Some "id,note\n1,a\n") (fun path ->
+    let problem = appendProblem (fun () -> appendNotes path [ { Id = 2; Text = "b" } ])
+    test <@ problem = Some(HeaderMismatch([ "id"; "note" ], [ "id"; "text" ])) @>
+    test <@ File.ReadAllText path = "id,note\n1,a\n" @>)
+
+[<Test>]
+let ``appending to a file with an extra column throws`` () =
+  withFile (Some "id,text,extra\n") (fun path ->
+    let problem = appendProblem (fun () -> appendNotes path [ { Id = 2; Text = "b" } ])
+    test <@ problem = Some(HeaderMismatch([ "id"; "text"; "extra" ], [ "id"; "text" ])) @>)
+
+[<Test>]
+let ``appending with AutoDetect throws even for a missing file`` () =
+  withFile None (fun path ->
+    let options = TableOptions.withAutoDetectDelimiter TableOptions.defaults
+
+    let problem =
+      appendProblem (fun () ->
+        Table.writeWithOptions options noteCodec.Encode (Sink.Append path) [ { Id = 1; Text = "a" } ])
+
+    test <@ problem = Some AutoDetectDelimiter @>
+    test <@ not (File.Exists path) @>)
+
+[<Test>]
+let ``appending to a file whose header can't be parsed throws`` () =
+  withFile (Some "\"id\"x,text\n") (fun path ->
+    let problem = appendProblem (fun () -> appendNotes path [ { Id = 2; Text = "b" } ])
+
+    test
+      <@
+        problem
+        |> Option.exists (function
+          | UnreadableHeader _ -> true
+          | _ -> false)
+      @>)
+
+[<Test>]
+let ``appending without headers writes rows as encoded`` () =
+  withFile (Some "1,a\n") (fun path ->
+    Table.writeWithOptions
+      (TableOptions.withoutHeaders TableOptions.defaults)
+      noteCodec.Encode
+      (Sink.Append path)
+      [ { Id = 2; Text = "b" } ]
+    |> ignore
+
+    test <@ File.ReadAllText path = "1,a\n2,b\n" @>)
+
+[<Test>]
+let ``writeAsync appends in the file's column order`` () =
+  withFile (Some "text,id\na,1\n") (fun path ->
+    (Table.writeAsync
+      noteCodec.Encode
+      (Sink.Append path)
+      (TaskSeq.singleton { Id = 2; Text = "b" })
+      CancellationToken.None)
+      .Wait()
+
+    test <@ File.ReadAllText path = "text,id\na,1\nb,2\n" @>)
+
+[<Test>]
+let ``writeDataReader appends in the file's column order`` () =
+  use table = noteTable ()
+
+  withFile (Some "text,id\n") (fun path ->
+    Table.writeDataReader (Sink.Append path) (table.CreateDataReader()) |> ignore
+    test <@ readOrFailList (Source.File path) = tricky @>)
+
+[<Test>]
+let ``writeDataReaderAsync appends in the file's column order`` () =
+  use table = noteTable ()
+
+  withFile (Some "text,id\n") (fun path ->
+    (Table.writeDataReaderAsync (Sink.Append path) (table.CreateDataReader()) CancellationToken.None).Wait()
+    test <@ readOrFailList (Source.File path) = tricky @>)
