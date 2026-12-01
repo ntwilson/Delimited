@@ -12,8 +12,17 @@ let roundTrip (codec: FieldCodec<'a>) (value: 'a) = codec.Decode(codec.Encode va
 [<Test>]
 let ``primitive codecs round-trip`` () =
   test <@ roundTrip Codec.int -42 = Ok -42 @>
+  test <@ roundTrip Codec.sbyte SByte.MinValue = Ok SByte.MinValue @>
+  test <@ roundTrip Codec.byte Byte.MaxValue = Ok Byte.MaxValue @>
+  test <@ roundTrip Codec.int16 Int16.MinValue = Ok Int16.MinValue @>
+  test <@ roundTrip Codec.uint16 UInt16.MaxValue = Ok UInt16.MaxValue @>
+  test <@ roundTrip Codec.uint32 UInt32.MaxValue = Ok UInt32.MaxValue @>
   test <@ roundTrip Codec.int64 9_000_000_000L = Ok 9_000_000_000L @>
+  test <@ roundTrip Codec.uint64 UInt64.MaxValue = Ok UInt64.MaxValue @>
+  test <@ roundTrip Codec.float32 0.1f = Ok 0.1f @>
   test <@ roundTrip Codec.float 0.1 = Ok 0.1 @>
+  test <@ roundTrip Codec.char ',' = Ok ',' @>
+  test <@ roundTrip Codec.char ' ' = Ok ' ' @>
   test <@ roundTrip Codec.decimal 12.345m = Ok 12.345m @>
   test <@ roundTrip Codec.bool true = Ok true @>
   test <@ roundTrip Codec.string "a,b" = Ok "a,b" @>

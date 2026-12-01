@@ -22,11 +22,19 @@ module Encode =
 
   // EVERYTHING BELOW SHADOWS int, float, string, ETC. AS FUNCTIONS.
   let string: FieldEncoder<string> = id
+  let sbyte: FieldEncoder<sbyte> = fun i -> i.ToString inv
+  let byte: FieldEncoder<byte> = fun i -> i.ToString inv
+  let int16: FieldEncoder<int16> = fun i -> i.ToString inv
+  let uint16: FieldEncoder<uint16> = fun i -> i.ToString inv
   let int: FieldEncoder<int> = fun i -> i.ToString inv
+  let uint32: FieldEncoder<uint32> = fun i -> i.ToString inv
   let int64: FieldEncoder<int64> = fun i -> i.ToString inv
+  let uint64: FieldEncoder<uint64> = fun i -> i.ToString inv
+  let float32: FieldEncoder<float32> = fun x -> x.ToString("R", inv)
   let float: FieldEncoder<float> = fun x -> x.ToString("R", inv)
   let decimal: FieldEncoder<decimal> = fun x -> x.ToString inv
   let bool: FieldEncoder<bool> = fun b -> if b then "true" else "false"
+  let char: FieldEncoder<char> = fun c -> c.ToString()
   let guid: FieldEncoder<Guid> = fun g -> g.ToString()
   let dateTime (format: string) : FieldEncoder<DateTime> = fun d -> d.ToString(format, inv)
   let dateTimeOffset (format: string) : FieldEncoder<DateTimeOffset> = fun d -> d.ToString(format, inv)
