@@ -50,7 +50,7 @@ let ``round-trips a file through the packed library and its dependencies`` () =
     let written = Table.write readingCodec.Encode (Sink.File path) readings
 
     let successes, failures =
-      (Table.readAllAsync readingCodec.Decode (Source.File path)).Result
+      (Table.readAllAsync readingCodec.Decode (Source.File path) CancellationToken.None).Result
 
     test <@ written = 2L && successes = readings && failures = [] @>
   finally

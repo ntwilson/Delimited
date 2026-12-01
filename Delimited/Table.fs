@@ -137,19 +137,19 @@ module Table =
     | Ok v -> v
     | Error errors -> raise (DecodeException errors)
 
-  /// Streams decoded rows. The source is opened when enumeration starts and closed when it ends.
-  /// A row that fails only because of the headers (a column missing, repeated, or unnamed) is the last one read.
-  let readAsyncWithOptions
+  // TASKSEQ DOESN'T EXPOSE THE ENUMERATOR'S TOKEN TO ITS BODY, SO ONLY TASK-RETURNING CALLERS CAN PASS ONE.
+  let private readRows
     (options: TableOptions)
     (decoder: RowDecoder<'a>)
     (source: Source)
+    (cancellationToken: CancellationToken)
     : TaskSeq<Result<'a, DecodeError list>> =
     taskSeq {
       let struct (textReader, owner) = openReader source
       use _ = owner
 
       let! csv =
-        CsvDataReader.CreateAsync(textReader, TableOptions.toReaderOptions options)
+        CsvDataReader.CreateAsync(textReader, TableOptions.toReaderOptions options, cancellationToken)
 
       use _ = csv
       let headers = headersOf options csv
@@ -158,7 +158,7 @@ module Table =
       let mutable more = true
 
       while more do
-        let! hasRow = csv.ReadAsync()
+        let! hasRow = csv.ReadAsync cancellationToken
 
         if hasRow then
           number <- number + 1L
@@ -168,6 +168,11 @@ module Table =
         else
           more <- false
     }
+
+  /// Streams decoded rows. The source is opened when enumeration starts and closed when it ends.
+  /// A row that fails only because of the headers (a column missing, repeated, or unnamed) is the last one read.
+  let readAsyncWithOptions (options: TableOptions) (decoder: RowDecoder<'a>) (source: Source) =
+    readRows options decoder source CancellationToken.None
 
   /// `readAsyncWithOptions` with `TableOptions.defaults`.
   let readAsync (decoder: RowDecoder<'a>) (source: Source) =
@@ -218,18 +223,19 @@ module Table =
     (options: TableOptions)
     (decoder: RowDecoder<'a>)
     (source: Source)
+    (cancellationToken: CancellationToken)
     : Task<'a list * DecodeError list> =
     task {
       let! state =
-        readAsyncWithOptions options decoder source
+        readRows options decoder source cancellationToken
         |> TaskSeq.fold Results.collect ([], [])
 
       return Results.finish state
     }
 
   /// `readAllAsyncWithOptions` with `TableOptions.defaults`.
-  let readAllAsync (decoder: RowDecoder<'a>) (source: Source) =
-    readAllAsyncWithOptions TableOptions.defaults decoder source
+  let readAllAsync (decoder: RowDecoder<'a>) (source: Source) (cancellationToken: CancellationToken) =
+    readAllAsyncWithOptions TableOptions.defaults decoder source cancellationToken
 
   /// The synchronous version of `readAllAsync`.
   let readAllWithOptions
@@ -244,20 +250,25 @@ module Table =
     readAllWithOptions TableOptions.defaults decoder source
 
   /// Full access to Sylvan's reader, for anything the codecs don't cover.
-  let withReaderAsyncWithOptions (options: TableOptions) (source: Source) (f: CsvDataReader -> Task<'a>) : Task<'a> =
+  let withReaderAsyncWithOptions
+    (options: TableOptions)
+    (source: Source)
+    (cancellationToken: CancellationToken)
+    (f: CsvDataReader -> Task<'a>)
+    : Task<'a> =
     task {
       let struct (textReader, owner) = openReader source
       use _ = owner
 
       use! csv =
-        CsvDataReader.CreateAsync(textReader, TableOptions.toReaderOptions options)
+        CsvDataReader.CreateAsync(textReader, TableOptions.toReaderOptions options, cancellationToken)
 
       return! f csv
     }
 
   /// `withReaderAsyncWithOptions` with `TableOptions.defaults`.
-  let withReaderAsync (source: Source) (f: CsvDataReader -> Task<'a>) =
-    withReaderAsyncWithOptions TableOptions.defaults source f
+  let withReaderAsync (source: Source) (cancellationToken: CancellationToken) (f: CsvDataReader -> Task<'a>) =
+    withReaderAsyncWithOptions TableOptions.defaults source cancellationToken f
 
   let private builder (encoder: RowEncoder<'a>) : ObjectDataReader.Builder<'a> =
     (ObjectDataReader.Builder<'a>(), encoder)
