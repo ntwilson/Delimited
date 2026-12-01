@@ -129,13 +129,35 @@ module Decode =
   // EVERYTHING BELOW SHADOWS int, float, string, ETC. AS FUNCTIONS.
   let string: FieldDecoder<string> = Ok
 
+  let private integer = NumberStyles.Integer ||| NumberStyles.AllowThousands
+
+  let sbyte: FieldDecoder<sbyte> =
+    ofTryParse "a signed 8-bit integer" (fun s -> SByte.TryParse(s, integer, inv))
+
+  let byte: FieldDecoder<byte> =
+    ofTryParse "an unsigned 8-bit integer" (fun s -> Byte.TryParse(s, integer, inv))
+
+  let int16: FieldDecoder<int16> =
+    ofTryParse "a 16-bit integer" (fun s -> Int16.TryParse(s, integer, inv))
+
+  let uint16: FieldDecoder<uint16> =
+    ofTryParse "an unsigned 16-bit integer" (fun s -> UInt16.TryParse(s, integer, inv))
+
   let int: FieldDecoder<int> =
-    ofTryParse "a 32-bit integer" (fun s ->
-      Int32.TryParse(s, NumberStyles.Integer ||| NumberStyles.AllowThousands, inv))
+    ofTryParse "a 32-bit integer" (fun s -> Int32.TryParse(s, integer, inv))
+
+  let uint32: FieldDecoder<uint32> =
+    ofTryParse "an unsigned 32-bit integer" (fun s -> UInt32.TryParse(s, integer, inv))
 
   let int64: FieldDecoder<int64> =
-    ofTryParse "a 64-bit integer" (fun s ->
-      Int64.TryParse(s, NumberStyles.Integer ||| NumberStyles.AllowThousands, inv))
+    ofTryParse "a 64-bit integer" (fun s -> Int64.TryParse(s, integer, inv))
+
+  let uint64: FieldDecoder<uint64> =
+    ofTryParse "an unsigned 64-bit integer" (fun s -> UInt64.TryParse(s, integer, inv))
+
+  let float32: FieldDecoder<float32> =
+    ofTryParse "a single-precision number" (fun s ->
+      Single.TryParse(s, NumberStyles.Float ||| NumberStyles.AllowThousands, inv))
 
   let float: FieldDecoder<float> =
     ofTryParse "a number" (fun s -> Double.TryParse(s, NumberStyles.Float ||| NumberStyles.AllowThousands, inv))
@@ -145,6 +167,10 @@ module Decode =
 
   let bool: FieldDecoder<bool> =
     ofTryParse "true or false" (fun s -> Boolean.TryParse s)
+
+  /// The field must be exactly one character; whitespace counts.
+  let char: FieldDecoder<char> =
+    ofTryParse "a single character" (fun s -> Char.TryParse s)
 
   let guid: FieldDecoder<Guid> = ofTryParse "a GUID" (fun s -> Guid.TryParse s)
 

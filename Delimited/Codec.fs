@@ -55,11 +55,19 @@ module Codec =
 
   // EVERYTHING BELOW SHADOWS int, float, string, ETC. AS FUNCTIONS.
   let string: FieldCodec<string> = Field.create Decode.string Encode.string
+  let sbyte: FieldCodec<sbyte> = Field.create Decode.sbyte Encode.sbyte
+  let byte: FieldCodec<byte> = Field.create Decode.byte Encode.byte
+  let int16: FieldCodec<int16> = Field.create Decode.int16 Encode.int16
+  let uint16: FieldCodec<uint16> = Field.create Decode.uint16 Encode.uint16
   let int: FieldCodec<int> = Field.create Decode.int Encode.int
+  let uint32: FieldCodec<uint32> = Field.create Decode.uint32 Encode.uint32
   let int64: FieldCodec<int64> = Field.create Decode.int64 Encode.int64
+  let uint64: FieldCodec<uint64> = Field.create Decode.uint64 Encode.uint64
+  let float32: FieldCodec<float32> = Field.create Decode.float32 Encode.float32
   let float: FieldCodec<float> = Field.create Decode.float Encode.float
   let decimal: FieldCodec<decimal> = Field.create Decode.decimal Encode.decimal
   let bool: FieldCodec<bool> = Field.create Decode.bool Encode.bool
+  let char: FieldCodec<char> = Field.create Decode.char Encode.char
   let guid: FieldCodec<System.Guid> = Field.create Decode.guid Encode.guid
 
   /// An offset in the text decodes as UTC, dropping the offset. For data that has offsets, use `dateTimeOffset`.

@@ -198,7 +198,9 @@ let ``header-keyed decoders fail on a table without headers`` () =
 let ``numbers accept thousands separators`` () =
   test <@ Decode.int "1,000" = Ok 1000 @>
   test <@ Decode.int64 "3,000,000,000" = Ok 3_000_000_000L @>
+  test <@ Decode.uint16 "60,000" = Ok 60_000us @>
   test <@ Decode.float "1,000.5" = Ok 1000.5 @>
+  test <@ Decode.float32 "1,000.5" = Ok 1000.5f @>
   test <@ Decode.decimal "1,000.5" = Ok 1000.5m @>
 
 [<Test>]
@@ -384,6 +386,11 @@ let ``bad field input reports what was expected`` () =
   test <@ Decode.int "abc" = Error "Expected a 32-bit integer but got \"abc\"" @>
   test <@ Decode.int "3000000000" = Error "Expected a 32-bit integer but got \"3000000000\"" @>
   test <@ Decode.int64 "abc" = Error "Expected a 64-bit integer but got \"abc\"" @>
+  test <@ Decode.byte "256" = Error "Expected an unsigned 8-bit integer but got \"256\"" @>
+  test <@ Decode.sbyte "128" = Error "Expected a signed 8-bit integer but got \"128\"" @>
+  test <@ Decode.uint32 "-1" = Error "Expected an unsigned 32-bit integer but got \"-1\"" @>
+  test <@ Decode.char "ab" = Error "Expected a single character but got \"ab\"" @>
+  test <@ Decode.char "" = Error "Expected a single character but got \"\"" @>
 
 [<Test>]
 let ``option treats blank as None`` () =
