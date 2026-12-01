@@ -172,7 +172,8 @@ let ``readAll reports a row whose decoder fails with no errors`` () =
 
 [<Test>]
 let ``readAllAsync reports a row whose decoder fails with no errors`` () =
-  let values, errors = (Table.readAllAsync silentFailure mixedRows CancellationToken.None).Result
+  let values, errors =
+    (Table.readAllAsync silentFailure mixedRows CancellationToken.None).Result
 
   test <@ values = [] @>
   test <@ errors |> List.map _.Row = [ 1L; 2L; 3L; 4L ] @>
@@ -197,7 +198,8 @@ let ``readAllAsync returns every row when all decode`` () =
 
 [<Test>]
 let ``readAllAsync returns the passing rows and the errors from every failing row in order`` () =
-  let values, errors = (Table.readAllAsync noteCodec.Decode mixedRows CancellationToken.None).Result
+  let values, errors =
+    (Table.readAllAsync noteCodec.Decode mixedRows CancellationToken.None).Result
 
   test <@ values = [ { Id = 1; Text = "a" }; { Id = 3; Text = "c" } ] @>
   test <@ errors |> List.map _.Row = [ 2L; 4L ] @>
@@ -283,7 +285,8 @@ let ``writeDataReaderAsync round-trips a DbDataReader`` () =
 [<Test>]
 let ``withReaderAsync exposes Sylvan`` () =
   let count =
-    (Table.withReaderAsync (Source.Text "a,b,c\n1,2,3\n") CancellationToken.None (fun r -> System.Threading.Tasks.Task.FromResult r.FieldCount))
+    (Table.withReaderAsync (Source.Text "a,b,c\n1,2,3\n") CancellationToken.None (fun r ->
+      System.Threading.Tasks.Task.FromResult r.FieldCount))
       .Result
 
   test <@ count = 3 @>
