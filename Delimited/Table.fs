@@ -335,11 +335,11 @@ module Table =
   let private inFileOrder
     (comparer: StringComparer)
     (fileHeaders: string[])
-    (nameOf: 'column -> string)
+    (headerOf: 'column -> string)
     (columns: 'column list)
     : Result<'column list, AppendProblem> =
     let available = Array.ofList columns
-    let ordinals = Row.ordinalsOf comparer (Some(Array.map nameOf available))
+    let ordinals = Row.ordinalsOf comparer (Some(Array.map headerOf available))
 
     let occurrence i header =
       fileHeaders
@@ -360,14 +360,14 @@ module Table =
     if available.Length = fileHeaders.Length && Array.forall Option.isSome matched then
       Ok(matched |> Array.choose id |> List.ofArray)
     else
-      Error(HeaderMismatch(List.ofArray fileHeaders, columns |> List.map nameOf))
+      Error(HeaderMismatch(List.ofArray fileHeaders, columns |> List.map headerOf))
 
   /// The options and column order to write with. Appending to a file that has a header row follows that row and
   /// doesn't repeat it.
   let private planWrite
     (options: TableOptions)
     (sink: Sink)
-    (nameOf: 'column -> string)
+    (headerOf: 'column -> string)
     (columns: 'column list)
     : struct (TableOptions * 'column list) =
     match sink, options.Delimiter with
@@ -375,7 +375,7 @@ module Table =
     | Sink.Append path, Specific _ when options.HasHeaders && not (isMissingOrEmpty path) ->
       match
         headersInFile options path
-        |> Result.bind (fun h -> inFileOrder options.HeaderComparer h nameOf columns)
+        |> Result.bind (fun h -> inFileOrder options.HeaderComparer h headerOf columns)
       with
       | Ok ordered -> struct ({ options with HasHeaders = false }, ordered)
       | Error problem -> raise (AppendException(path, problem))
