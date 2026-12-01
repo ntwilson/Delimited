@@ -56,6 +56,12 @@ let text = Table.writeStringWithOptions (TableOptions.withDelimiter '|' TableOpt
 
 `Table.encodeRows` encodes to an in-memory `string seq seq`, with the header row first when the options have headers.
 
+### Appending
+
+`Sink.Append "out.csv"` adds rows to the end of an existing file and works with every write function. A missing or empty file is written whole, header included. Otherwise the rows follow the column order of the file's header row (matched with `HeaderComparer`), the header isn't written again, and a line break is added first if the file doesn't end with one. Without headers, rows are written in the encoder's order.
+
+Appending throws an `AppendException` before writing anything when the delimiter is `AutoDetect`, when the file's header row can't be parsed, or when its headers aren't exactly the ones being written. The exception's `Problem` says which.
+
 ## Custom fields
 
 A `FieldDecoder<'a>` is just `string -> Result<'a, string>` and a `FieldEncoder<'a>` is `'a -> string`, so you can define your own decoders and encoders to be able to work with any custom field:

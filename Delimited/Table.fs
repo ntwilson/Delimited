@@ -24,8 +24,33 @@ type Source =
 [<RequireQualifiedAccess>]
 type Sink =
   | File of path: string
+  /// Adds rows to the end of the file, in the order of its header row. A missing or empty file is written whole.
+  | Append of path: string
   | Stream of Stream
   | Writer of TextWriter
+
+type AppendProblem =
+  /// Appended rows must use the file's delimiter, and AutoDetect doesn't say which one that is.
+  | AutoDetectDelimiter
+  | UnreadableHeader of message: string
+  /// The file's columns and the written columns aren't the same set of headers.
+  | HeaderMismatch of fileHeaders: string list * writtenHeaders: string list
+
+module AppendProblem =
+  let describe (problem: AppendProblem) : string =
+    let quoted headers =
+      headers |> List.map (fun h -> $"\"%s{h}\"") |> String.concat ", "
+
+    match problem with
+    | AutoDetectDelimiter -> "appending needs a specific delimiter, not AutoDetect"
+    | UnreadableHeader message -> $"the header row couldn't be read: %s{message}"
+    | HeaderMismatch(fileHeaders, writtenHeaders) ->
+      $"the file's columns [%s{quoted fileHeaders}] don't match the written columns [%s{quoted writtenHeaders}]"
+
+type AppendException(path: string, problem: AppendProblem) =
+  inherit Exception($"Can't append to \"%s{path}\": %s{AppendProblem.describe problem}")
+  member _.Path = path
+  member _.Problem = problem
 
 /// Disposing flushes but never closes the inner writer.
 type internal KeepOpenWriter(inner: TextWriter) =
@@ -65,10 +90,26 @@ module Table =
       let r = new StringReader(text)
       struct (r, r)
 
-  let private openWriter (sink: Sink) : struct (TextWriter * IDisposable) =
+  let private endsWithLineBreak (stream: Stream) =
+    stream.Seek(-1L, SeekOrigin.End) |> ignore
+    let last = stream.ReadByte()
+    last = int '\n' || last = int '\r'
+
+  let private openWriter (options: TableOptions) (sink: Sink) : struct (TextWriter * IDisposable) =
     match sink with
     | Sink.File path ->
       let w = new StreamWriter(path)
+      struct (w, w)
+    | Sink.Append path ->
+      let stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite)
+      let needsLineBreak = stream.Length > 0L && not (endsWithLineBreak stream)
+      stream.Seek(0L, SeekOrigin.End) |> ignore
+      // NO BOM: IT WOULD LAND MID-FILE.
+      let w = new StreamWriter(stream, UTF8Encoding false)
+
+      if needsLineBreak then
+        w.Write (TableOptions.toWriterOptions options).NewLine
+
       struct (w, w)
     | Sink.Stream s ->
       let w = new StreamWriter(s, UTF8Encoding false, 4096, true)
@@ -279,12 +320,99 @@ module Table =
   let private csvWriter options textWriter =
     CsvDataWriter.Create(new KeepOpenWriter(textWriter), TableOptions.toWriterOptions options)
 
-  /// Writes any DbDataReader, e.g. query results, without an encoder.
-  let writeDataReaderWithOptions (options: TableOptions) (sink: Sink) (reader: DbDataReader) =
-    let struct (textWriter, owner) = openWriter sink
+  let private isMissingOrEmpty (path: string) =
+    not (File.Exists path) || FileInfo(path).Length = 0L
+
+  let private headersInFile (options: TableOptions) (path: string) : Result<string[], AppendProblem> =
+    try
+      use reader = new StreamReader(path)
+      use csv = CsvDataReader.Create(reader, TableOptions.toReaderOptions options)
+      Ok(Array.init csv.FieldCount csv.GetName)
+    with :? CsvFormatException as e ->
+      Error(UnreadableHeader e.Message)
+
+  /// `columns` in the file's order. A repeated header's nth column in the file takes its nth written column.
+  let private inFileOrder
+    (comparer: StringComparer)
+    (fileHeaders: string[])
+    (headerOf: 'column -> string)
+    (columns: 'column list)
+    : Result<'column list, AppendProblem> =
+    let available = Array.ofList columns
+    let ordinals = Row.ordinalsOf comparer (Some(Array.map headerOf available))
+
+    let occurrence i header =
+      fileHeaders
+      |> Array.take i
+      |> Array.filter (fun h -> comparer.Equals(h, header))
+      |> Array.length
+
+    let matched =
+      fileHeaders
+      |> Array.mapi (fun i header ->
+        match ordinals.TryGetValue header with
+        | true, indexes ->
+          indexes
+          |> Array.tryItem (occurrence i header)
+          |> Option.bind (fun index -> Array.tryItem index available)
+        | false, _ -> None)
+
+    if available.Length = fileHeaders.Length && Array.forall Option.isSome matched then
+      Ok(matched |> Array.choose id |> List.ofArray)
+    else
+      Error(HeaderMismatch(List.ofArray fileHeaders, columns |> List.map headerOf))
+
+  /// The options and column order to write with. Appending to a file that has a header row follows that row and
+  /// doesn't repeat it.
+  let private planWrite
+    (options: TableOptions)
+    (sink: Sink)
+    (headerOf: 'column -> string)
+    (columns: 'column list)
+    : struct (TableOptions * 'column list) =
+    match sink, options.Delimiter with
+    | Sink.Append path, AutoDetect -> raise (AppendException(path, AutoDetectDelimiter))
+    | Sink.Append path, Specific _ when options.HasHeaders && not (isMissingOrEmpty path) ->
+      match
+        headersInFile options path
+        |> Result.bind (fun h -> inFileOrder options.HeaderComparer h headerOf columns)
+      with
+      | Ok ordered -> struct ({ options with HasHeaders = false }, ordered)
+      | Error problem -> raise (AppendException(path, problem))
+    | _ -> struct (options, columns)
+
+  let private planReader (options: TableOptions) (sink: Sink) (reader: DbDataReader) =
+    let ordinals = List.init reader.FieldCount id
+    let struct (options, ordered) = planWrite options sink reader.GetName ordinals
+
+    if ordered = ordinals then
+      struct (options, reader)
+    else
+      struct (options, reader.Select(Array.ofList ordered))
+
+  let private writeReader (options: TableOptions) (sink: Sink) (reader: DbDataReader) =
+    let struct (textWriter, owner) = openWriter options sink
     use _ = owner
     use csv = csvWriter options textWriter
     csv.Write reader
+
+  let private writeReaderAsync
+    (options: TableOptions)
+    (sink: Sink)
+    (reader: DbDataReader)
+    (cancellationToken: CancellationToken)
+    =
+    task {
+      let struct (textWriter, owner) = openWriter options sink
+      use _ = owner
+      use csv = csvWriter options textWriter
+      return! csv.WriteAsync(reader, cancellationToken)
+    }
+
+  /// Writes any DbDataReader, e.g. query results, without an encoder.
+  let writeDataReaderWithOptions (options: TableOptions) (sink: Sink) (reader: DbDataReader) =
+    let struct (options, reader) = planReader options sink reader
+    writeReader options sink reader
 
   /// `writeDataReaderWithOptions` with `TableOptions.defaults`.
   let writeDataReader (sink: Sink) (reader: DbDataReader) =
@@ -298,10 +426,8 @@ module Table =
     (cancellationToken: CancellationToken)
     =
     task {
-      let struct (textWriter, owner) = openWriter sink
-      use _ = owner
-      use csv = csvWriter options textWriter
-      return! csv.WriteAsync(reader, cancellationToken)
+      let struct (options, reader) = planReader options sink reader
+      return! writeReaderAsync options sink reader cancellationToken
     }
 
   /// `writeDataReaderAsyncWithOptions` with `TableOptions.defaults`.
@@ -309,7 +435,8 @@ module Table =
     writeDataReaderAsyncWithOptions TableOptions.defaults sink reader cancellationToken
 
   let writeWithOptions (options: TableOptions) (encoder: RowEncoder<'a>) (sink: Sink) (rows: 'a seq) =
-    writeDataReaderWithOptions options sink ((builder encoder).Build rows)
+    let struct (options, encoder) = planWrite options sink fst encoder
+    writeReader options sink ((builder encoder).Build rows)
 
   /// `writeWithOptions` with `TableOptions.defaults`.
   let write (encoder: RowEncoder<'a>) (sink: Sink) (rows: 'a seq) =
@@ -322,7 +449,11 @@ module Table =
     (rows: TaskSeq<'a>)
     (cancellationToken: CancellationToken)
     =
-    writeDataReaderAsyncWithOptions options sink ((builder encoder).Build(rows, cancellationToken)) cancellationToken
+    task {
+      // REORDER THE ENCODER, NOT THE READER: Select'S WRAPPER MAY NOT PASS ReadAsync THROUGH.
+      let struct (options, encoder) = planWrite options sink fst encoder
+      return! writeReaderAsync options sink ((builder encoder).Build(rows, cancellationToken)) cancellationToken
+    }
 
   /// `writeAsyncWithOptions` with `TableOptions.defaults`.
   let writeAsync (encoder: RowEncoder<'a>) (sink: Sink) (rows: TaskSeq<'a>) (cancellationToken: CancellationToken) =
