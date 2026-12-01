@@ -28,7 +28,7 @@ let rows = Table.readAsync reading (Source.File "readings.csv")
 let! all = Table.readOrFailAsync reading (Source.Stream stream) |> TaskSeq.toListAsync
 
 // Or eagerly read and split on successfully parsed rows and failures
-let! (successes, failures) = Table.readAllAsync reading (Source.File "readings.csv")
+let! (successes, failures) = Table.readAllAsync reading (Source.File "readings.csv") CancellationToken.None
 ```
 
 Sources: `Source.File`, `Source.Stream`, `Source.Reader`, `Source.Text`. A stream or reader you pass in is left open.
@@ -123,7 +123,7 @@ Dynamic shapes are ordinary decoders and encoders, so they work with every sourc
 - `Encode.fields headers` writes `string[]`; `Encode.dictionary headers Encode.string` writes `IDictionary<string, string>`
 - `Codec.dictionary headers Codec.float _.Readings` combines the two inside `codec { }`; use `Codec.option` when cells can be blank
 - `Decode.multiDictionary`, `multiDictionaryOf`, `Encode.multiDictionary` and `Codec.multiDictionary` do the same with `Dictionary<string, 'a list>`, for headers that repeat
-- `Table.withReaderAsync source (fun csvDataReader -> task { ... })` gives you Sylvan's raw `CsvDataReader`
+- `Table.withReaderAsync source cancellationToken (fun csvDataReader -> task { ... })` gives you Sylvan's raw `CsvDataReader`
 - `Table.writeDataReader sink dbDataReader` (and `writeDataReaderAsync`) writes any `DbDataReader`, such as query results, without an encoder
 
 ## Repeated headers
