@@ -169,7 +169,8 @@ module Decode =
     ofTryParse "true or false" (fun s -> Boolean.TryParse s)
 
   /// The field must be exactly one character; whitespace counts.
-  let char: FieldDecoder<char> = ofTryParse "a single character" (fun s -> Char.TryParse s)
+  let char: FieldDecoder<char> =
+    ofTryParse "a single character" (fun s -> Char.TryParse s)
 
   let guid: FieldDecoder<Guid> = ofTryParse "a GUID" (fun s -> Guid.TryParse s)
 
