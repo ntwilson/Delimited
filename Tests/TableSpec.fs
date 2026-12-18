@@ -76,16 +76,18 @@ let ``auto-detects the delimiter when reading`` () =
 
 let lineEndings = [ Lf, "\n"; CrLf, "\r\n"; Cr, "\r" ]
 
+let oneNote = [ { Id = 1; Text = "a" } ]
+
 [<Test>]
 let ``writes LF line endings by default`` () =
-  let text = Table.writeString noteCodec.Encode [ { Id = 1; Text = "a" } ]
+  let text = Table.writeString noteCodec.Encode oneNote
   test <@ text = "id,text\n1,a\n" @>
 
 [<Test>]
 let ``writes the chosen line ending`` () =
   for lineEnding, newLine in lineEndings do
     let options = TableOptions.withLineEnding lineEnding TableOptions.defaults
-    let text = Table.writeStringWithOptions options noteCodec.Encode [ { Id = 1; Text = "a" } ]
+    let text = Table.writeStringWithOptions options noteCodec.Encode oneNote
     test <@ text = $"id,text%s{newLine}1,a%s{newLine}" @>
 
 [<Test>]
@@ -100,7 +102,7 @@ let ``ConfigureWriter can still override the line ending`` () =
   let crLf = TableOptions.withLineEnding CrLf TableOptions.defaults
   let options = { crLf with ConfigureWriter = fun o -> o.NewLine <- "\n" }
 
-  let text = Table.writeStringWithOptions options noteCodec.Encode [ { Id = 1; Text = "a" } ]
+  let text = Table.writeStringWithOptions options noteCodec.Encode oneNote
   test <@ text = "id,text\n1,a\n" @>
 
 [<Test>]

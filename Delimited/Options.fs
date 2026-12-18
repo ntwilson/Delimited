@@ -61,7 +61,7 @@ module TableOptions =
   let withCaseInsensitiveHeaders (options: TableOptions) =
     { options with HeaderComparer = StringComparer.OrdinalIgnoreCase }
 
-  let withLineEnding (lineEnding: LineEnding) (options: TableOptions) = { options with LineEnding = lineEnding }
+  let withLineEnding (ending: LineEnding) (options: TableOptions) = { options with LineEnding = ending }
 
   let internal toReaderOptions (options: TableOptions) : CsvDataReaderOptions =
     // WE MANAGE THE TEXTREADER'S LIFETIME OURSELVES, SO A CALLER'S READER ISN'T CLOSED UNDER THEM.
