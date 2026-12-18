@@ -74,6 +74,37 @@ let ``auto-detects the delimiter when reading`` () =
         [ { Id = 1; Text = "a" }; { Id = 2; Text = "b" } ]
     @>
 
+let lineEndings = [ Lf, "\n"; CrLf, "\r\n"; Cr, "\r" ]
+
+let oneNote = [ { Id = 1; Text = "a" } ]
+
+[<Test>]
+let ``writes LF line endings by default`` () =
+  let text = Table.writeString noteCodec.Encode oneNote
+  test <@ text = "id,text\n1,a\n" @>
+
+[<Test>]
+let ``writes the chosen line ending`` () =
+  for lineEnding, newLine in lineEndings do
+    let options = TableOptions.withLineEnding lineEnding TableOptions.defaults
+    let text = Table.writeStringWithOptions options noteCodec.Encode oneNote
+    test <@ text = $"id,text%s{newLine}1,a%s{newLine}" @>
+
+[<Test>]
+let ``every line ending round-trips`` () =
+  for lineEnding, _ in lineEndings do
+    let options = TableOptions.withLineEnding lineEnding TableOptions.defaults
+    let text = Table.writeStringWithOptions options noteCodec.Encode tricky
+    test <@ readOrFailListWithOptions options (Source.Text text) = tricky @>
+
+[<Test>]
+let ``ConfigureWriter can still override the line ending`` () =
+  let crLf = TableOptions.withLineEnding CrLf TableOptions.defaults
+  let options = { crLf with ConfigureWriter = fun o -> o.NewLine <- "\n" }
+
+  let text = Table.writeStringWithOptions options noteCodec.Encode oneNote
+  test <@ text = "id,text\n1,a\n" @>
+
 [<Test>]
 let ``reads a caller's stream as IAsyncEnumerable and leaves it open`` () =
   use stream = new MemoryStream(Encoding.UTF8.GetBytes "id,text\n1,a\n2,b\n")
@@ -333,6 +364,19 @@ let ``appending starts a new line when the file doesn't end with one`` () =
   withFile (Some "id,text\n1,a") (fun path ->
     appendNotes path [ { Id = 2; Text = "b" } ]
     test <@ File.ReadAllText path = "id,text\n1,a\n2,b\n" @>)
+
+[<Test>]
+let ``appending uses the chosen line ending, including before the first appended row`` () =
+  for lineEnding, newLine in lineEndings do
+    withFile (Some $"id,text%s{newLine}1,a") (fun path ->
+      Table.writeWithOptions
+        (TableOptions.withLineEnding lineEnding TableOptions.defaults)
+        noteCodec.Encode
+        (Sink.Append path)
+        [ { Id = 2; Text = "b" } ]
+      |> ignore
+
+      test <@ File.ReadAllText path = $"id,text%s{newLine}1,a%s{newLine}2,b%s{newLine}" @>)
 
 [<Test>]
 let ``appended rows round-trip with quoting`` () =

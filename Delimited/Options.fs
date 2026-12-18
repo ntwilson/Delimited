@@ -8,6 +8,22 @@ type Delimiter =
   | AutoDetect
   | Specific of char
 
+/// The line break written after each row. These are the only ones Sylvan's writer accepts.
+type LineEnding =
+  /// "\n", the default on every OS
+  | Lf
+  /// "\r\n"
+  | CrLf
+  /// "\r"
+  | Cr
+
+module LineEnding =
+  let toString (lineEnding: LineEnding) =
+    match lineEnding with
+    | Lf -> "\n"
+    | CrLf -> "\r\n"
+    | Cr -> "\r"
+
 type TableOptions =
   {
     /// AutoDetect writes commas
@@ -16,6 +32,8 @@ type TableOptions =
     Quote: char
     /// How decoders match column names to headers.
     HeaderComparer: StringComparer
+    /// Written after each row, and before appended rows when the file doesn't end in a line break.
+    LineEnding: LineEnding
     /// Runs last, so it can override anything above.
     ConfigureReader: CsvDataReaderOptions -> unit
     ConfigureWriter: CsvDataWriterOptions -> unit
@@ -28,6 +46,7 @@ module TableOptions =
       HasHeaders = true
       Quote = '"'
       HeaderComparer = StringComparer.Ordinal
+      LineEnding = Lf
       ConfigureReader = ignore
       ConfigureWriter = ignore
     }
@@ -41,6 +60,8 @@ module TableOptions =
 
   let withCaseInsensitiveHeaders (options: TableOptions) =
     { options with HeaderComparer = StringComparer.OrdinalIgnoreCase }
+
+  let withLineEnding (ending: LineEnding) (options: TableOptions) = { options with LineEnding = ending }
 
   let internal toReaderOptions (options: TableOptions) : CsvDataReaderOptions =
     // WE MANAGE THE TEXTREADER'S LIFETIME OURSELVES, SO A CALLER'S READER ISN'T CLOSED UNDER THEM.
@@ -64,6 +85,7 @@ module TableOptions =
       CsvDataWriterOptions(
         WriteHeaders = options.HasHeaders,
         Quote = options.Quote,
+        NewLine = LineEnding.toString options.LineEnding,
         Delimiter =
           match options.Delimiter with
           | Specific c -> c
